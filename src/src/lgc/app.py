@@ -1,5 +1,6 @@
 """Linux Google Chat – aplikacja: ekran startowy, zasobnik, licznik w docku, powiadomienia GNOME,
 tryb Nie przeszkadzać, motywy, ustawienia, O programie."""
+import os
 import sys
 
 import gi
@@ -270,6 +271,7 @@ class ChatApp(Adw.Application):
         action.set_state(GLib.Variant("b", self.dnd))
         save_settings(dnd=self.dnd)
         if self.win:
+            self.win.web.set_is_muted(self.dnd)   # Chat plays its notification sound in the page itself
             self.win.update_subtitle()
             if self.dnd:
                 self.win.toast(_("Do Not Disturb is on – notifications are muted"))
@@ -300,6 +302,9 @@ class ChatApp(Adw.Application):
 
 
 def main():
+    # GStreamer hands WebKit video frames as DMA-BUF; with the NVIDIA driver they arrive black (mp4 in Chat
+    # played with sound but no picture). Plain system-memory frames work everywhere.
+    os.environ.setdefault("WEBKIT_GST_DMABUF_SINK_DISABLED", "1")
     hidden = "--hidden" in sys.argv
     argv = [a for a in sys.argv if a != "--hidden"]
     return ChatApp(hidden=hidden).run(argv)

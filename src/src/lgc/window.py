@@ -83,6 +83,7 @@ class ChatWindow(Adw.ApplicationWindow):
         st.set_javascript_can_open_windows_automatically(False)
         st.set_javascript_can_access_clipboard(True)  # Chat pastes images via navigator.clipboard
         self.web.set_zoom_level(float(cfg["zoom"]))
+        self.web.set_is_muted(bool(cfg["dnd"]))  # Do Not Disturb silences the page's own sounds too
         self.web.connect("decide-policy", self._on_policy)
         self.web.connect("create", self._on_create)
         self.web.connect("permission-request", self._on_permission)
