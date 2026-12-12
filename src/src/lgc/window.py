@@ -36,6 +36,43 @@ if (!el || el === doc.body) el = doc.querySelector('[contenteditable=true], text
 console.log('LGC paste ->', el.tagName, f.length);
 el.dispatchEvent(new ClipboardEvent('paste', {clipboardData: t, bubbles: true, cancelable: true}));
 """
+# Every <audio> that plays makes WebKit register an MPRIS player for the page (even with Media Session off), so
+# Chat's notification sound put "Google Chat" into GNOME's media player pill and kept it there. Short audio-only
+# clips are played through Web Audio instead, which registers nothing; anything else plays as before.
+QUIET_SOUNDS_JS = """
+(() => {
+  const play = HTMLMediaElement.prototype.play, buffers = new Map();
+  let ctx = null;
+  HTMLMediaElement.prototype.play = function () {
+    const el = this, url = el.currentSrc || el.src;
+    if (el instanceof HTMLVideoElement || el.srcObject || !url || buffers.get(url) === false) return play.call(el);
+    return (async () => {
+      try {
+        ctx = ctx || new AudioContext();
+        if (ctx.state === 'suspended') await ctx.resume();
+        let buf = buffers.get(url);
+        if (!buf) {
+          const stop = new AbortController(), res = await fetch(url, {signal: stop.signal});
+          if (+res.headers.get('content-length') > 2000000) { stop.abort(); throw 0; }
+          buf = await ctx.decodeAudioData(await res.arrayBuffer());
+          if (buf.duration > 15) throw 0;       // a voice message or music: leave it to the real player
+          buffers.set(url, buf);
+        }
+        const src = ctx.createBufferSource(), gain = ctx.createGain();
+        src.buffer = buf;
+        gain.gain.value = el.muted ? 0 : el.volume;
+        src.connect(gain).connect(ctx.destination);
+        src.onended = () => el.dispatchEvent(new Event('ended'));
+        src.start();
+        el.dispatchEvent(new Event('play'));
+      } catch (e) {
+        buffers.set(url, false);
+        return play.call(el);
+      }
+    })();
+  };
+})();
+"""
 UNREAD = re.compile(r"\((\d+)\)")
 ZOOM_STEPS = (0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0)
 
@@ -73,6 +110,8 @@ class ChatWindow(Adw.ApplicationWindow):
             if feats.get(i).get_identifier() == "MediaSession":
                 st.set_feature_enabled(feats.get(i), False)
         ucm = self.web.get_user_content_manager()
+        ucm.add_script(WebKit.UserScript.new(QUIET_SOUNDS_JS, WebKit.UserContentInjectedFrames.ALL_FRAMES,
+                                             WebKit.UserScriptInjectionTime.START, None, None))
         if os.environ.get("LGC_DEBUG"):
             st.set_enable_write_console_messages_to_stdout(True)
             ucm.add_script(WebKit.UserScript.new(
